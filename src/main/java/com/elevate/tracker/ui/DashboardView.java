@@ -2,9 +2,11 @@ package com.elevate.tracker.ui;
 
 import com.elevate.tracker.dao.ExpenseDAO;
 import com.elevate.tracker.model.Expense;
+import javafx.collections.FXCollections;
 import javafx.embed.swing.SwingNode;
-import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.layout.*;
 import javafx.scene.paint.Color;
@@ -20,7 +22,7 @@ import org.jfree.data.category.DefaultCategoryDataset;
 import org.jfree.data.general.DefaultPieDataset;
 
 import java.text.SimpleDateFormat;
-import java.util.Calendar;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 
@@ -36,8 +38,17 @@ public class DashboardView extends VBox {
     private VBox budgetCard;
     private VBox categoriesCard;
 
+    private ComboBox<String> comboMonth;
+    private Button btnRefresh;
+
     private final SwingNode pieChartNode;
     private final SwingNode barChartNode;
+
+    // Persist datasets to enable real-time updates without resetting SwingNode content
+    private final DefaultPieDataset pieDataset = new DefaultPieDataset();
+    private final DefaultCategoryDataset barDataset = new DefaultCategoryDataset();
+    private PiePlot piePlot;
+    private CategoryPlot barPlot;
 
     private static final double MONTHLY_BUDGET = 50000.0;
 
@@ -59,11 +70,31 @@ public class DashboardView extends VBox {
     }
 
     private void initHeader() {
-        VBox header = new VBox(4);
+        HBox headerRow = new HBox(12);
+        headerRow.setAlignment(Pos.CENTER_LEFT);
+        headerRow.setMaxWidth(Double.MAX_VALUE);
+
+        VBox titleBox = new VBox(4);
         Label title = Theme.createTitle("Financial Dashboard");
         Label subtitle = Theme.createSubtitle("Track your monthly spending, habits, and trends");
-        header.getChildren().addAll(title, subtitle);
-        this.getChildren().add(header);
+        titleBox.getChildren().addAll(title, subtitle);
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        // Month Filter ComboBox
+        comboMonth = new ComboBox<>();
+        comboMonth.setPromptText("Filter Month");
+        comboMonth.setPrefWidth(140);
+        comboMonth.setOnAction(e -> updateMonthlyMetrics());
+
+        // Refresh Button
+        btnRefresh = new Button("🔄 Refresh");
+        btnRefresh.getStyleClass().add("button-secondary");
+        btnRefresh.setOnAction(e -> refreshData());
+
+        headerRow.getChildren().addAll(titleBox, spacer, comboMonth, btnRefresh);
+        this.getChildren().add(headerRow);
     }
 
     private void initCards() {
@@ -77,7 +108,66 @@ public class DashboardView extends VBox {
         chartsContainer.setMaxWidth(Double.MAX_VALUE);
         VBox.setVgrow(chartsContainer, Priority.ALWAYS);
 
-        // Chart Card 1: Pie Chart Container
+        // Create JFreeChart Pie Chart once
+        JFreeChart pieChart = ChartFactory.createPieChart(
+                null, 
+                pieDataset,
+                true,
+                true,
+                false
+        );
+        piePlot = (PiePlot) pieChart.getPlot();
+        pieChart.setBackgroundPaint(new java.awt.Color(39, 39, 58, 0)); // transparent
+        piePlot.setBackgroundPaint(new java.awt.Color(36, 36, 50));
+        piePlot.setOutlineVisible(false);
+        piePlot.setLabelFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 10));
+        piePlot.setLabelPaint(java.awt.Color.WHITE);
+        piePlot.setLabelBackgroundPaint(new java.awt.Color(50, 50, 65));
+        piePlot.setLabelOutlinePaint(null);
+        piePlot.setLabelShadowPaint(null);
+
+        if (pieChart.getLegend() != null) {
+            pieChart.getLegend().setBackgroundPaint(new java.awt.Color(39, 39, 58, 0));
+            pieChart.getLegend().setItemPaint(java.awt.Color.LIGHT_GRAY);
+            pieChart.getLegend().setItemFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 10));
+            pieChart.getLegend().setFrame(org.jfree.chart.block.BlockBorder.NONE);
+        }
+        setSwingNodeContent(pieChartNode, pieChart);
+
+        // Create JFreeChart Bar Chart once
+        JFreeChart barChart = ChartFactory.createBarChart(
+                null,
+                null,
+                null,
+                barDataset,
+                org.jfree.chart.plot.PlotOrientation.VERTICAL,
+                false,
+                true,
+                false
+        );
+        barPlot = barChart.getCategoryPlot();
+        barChart.setBackgroundPaint(new java.awt.Color(39, 39, 58, 0)); // transparent
+        barPlot.setBackgroundPaint(new java.awt.Color(36, 36, 50));
+        barPlot.setOutlineVisible(false);
+
+        org.jfree.chart.renderer.category.BarRenderer renderer = (org.jfree.chart.renderer.category.BarRenderer) barPlot.getRenderer();
+        renderer.setSeriesPaint(0, new java.awt.Color(77, 150, 255));
+        renderer.setBarPainter(new org.jfree.chart.renderer.category.StandardBarPainter());
+
+        barPlot.setDomainGridlinePaint(new java.awt.Color(80, 80, 100));
+        barPlot.setRangeGridlinePaint(new java.awt.Color(80, 80, 100));
+
+        CategoryAxis domainAxis = barPlot.getDomainAxis();
+        domainAxis.setTickLabelPaint(java.awt.Color.LIGHT_GRAY);
+        domainAxis.setTickLabelFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 10));
+
+        ValueAxis rangeAxis = barPlot.getRangeAxis();
+        rangeAxis.setTickLabelPaint(java.awt.Color.LIGHT_GRAY);
+        rangeAxis.setTickLabelFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 10));
+        
+        setSwingNodeContent(barChartNode, barChart);
+
+        // Chart Card 1 Container
         VBox pieCard = new VBox(12);
         pieCard.getStyleClass().add("glass-pane");
         pieCard.setPadding(Theme.PADDING_MEDIUM);
@@ -89,7 +179,7 @@ public class DashboardView extends VBox {
         pieTitle.setTextFill(Color.WHITE);
         pieCard.getChildren().addAll(pieTitle, pieChartNode);
 
-        // Chart Card 2: Bar Chart Container
+        // Chart Card 2 Container
         VBox barCard = new VBox(12);
         barCard.getStyleClass().add("glass-pane");
         barCard.setPadding(Theme.PADDING_MEDIUM);
@@ -106,47 +196,69 @@ public class DashboardView extends VBox {
     }
 
     public void refreshData() {
-        // Find correct analysis month (current, or latest in DB if current is empty and DB has records)
-        String currentMonth = new SimpleDateFormat("yyyy-MM").format(new Date());
+        // 1. Refresh available months in ComboBox dynamically
+        List<String> months = new ArrayList<>();
         List<Expense> allExpenses = expenseDAO.getAllExpenses();
         
-        if (!allExpenses.isEmpty()) {
-            boolean hasCurrentMonthData = false;
-            for (Expense exp : allExpenses) {
-                if (exp.getDate().startsWith(currentMonth)) {
-                    hasCurrentMonthData = true;
-                    break;
+        for (Expense exp : allExpenses) {
+            if (exp.getDate().length() >= 7) {
+                String m = exp.getDate().substring(0, 7);
+                if (!months.contains(m)) {
+                    months.add(m);
                 }
             }
-            // If no data this month, look for the most recent month in the DB to populate the dashboard initial state
-            if (!hasCurrentMonthData) {
-                String maxDate = "";
-                for (Expense exp : allExpenses) {
-                    if (exp.getDate().compareTo(maxDate) > 0) {
-                        maxDate = exp.getDate();
+        }
+
+        String previouslySelected = comboMonth.getValue();
+        comboMonth.setItems(FXCollections.observableArrayList(months));
+
+        // Determine default month
+        if (previouslySelected != null && months.contains(previouslySelected)) {
+            comboMonth.setValue(previouslySelected);
+        } else if (!months.isEmpty()) {
+            // Default to current calendar month if present in DB, else latest month
+            String currentMonth = new SimpleDateFormat("yyyy-MM").format(new Date());
+            if (months.contains(currentMonth)) {
+                comboMonth.setValue(currentMonth);
+            } else {
+                // Find latest month
+                String latestMonth = months.get(0);
+                for (String m : months) {
+                    if (m.compareTo(latestMonth) > 0) {
+                        latestMonth = m;
                     }
                 }
-                if (maxDate.length() >= 7) {
-                    currentMonth = maxDate.substring(0, 7);
-                }
+                comboMonth.setValue(latestMonth);
             }
+        }
+
+        // 2. Update Charts & Cards
+        updateMonthlyMetrics();
+        updateHistoricalTrend();
+    }
+
+    private void updateMonthlyMetrics() {
+        String selectedMonth = comboMonth.getValue();
+        if (selectedMonth == null) {
+            return;
         }
 
         // 1. Calculate Metrics
         double totalSpent = 0;
         int activeCategoriesCount = 0;
-        List<ExpenseDAO.CategorySummary> categorySummaries = expenseDAO.getMonthlyCategorySummary(currentMonth);
+        List<ExpenseDAO.CategorySummary> categorySummaries = expenseDAO.getMonthlyCategorySummary(selectedMonth);
+        
         for (ExpenseDAO.CategorySummary summary : categorySummaries) {
             totalSpent += summary.getTotalAmount();
         }
         activeCategoriesCount = categorySummaries.size();
         double budgetRemaining = MONTHLY_BUDGET - totalSpent;
 
-        // 2. Clear and Redraw Cards
+        // 2. Redraw Metric Cards
         cardsContainer.getChildren().clear();
 
         totalSpentCard = Theme.createCard(
-                "Spent this Month (" + currentMonth + ")",
+                "Spent this Month (" + selectedMonth + ")",
                 String.format("₹%,.2f", totalSpent),
                 "💸",
                 "#FF5E62", "#FF9966"
@@ -170,96 +282,30 @@ public class DashboardView extends VBox {
 
         cardsContainer.getChildren().addAll(totalSpentCard, budgetCard, categoriesCard);
 
-        // 3. Render JFreeChart Pie Chart
-        renderPieChart(categorySummaries, currentMonth);
-
-        // 4. Render JFreeChart Bar Chart
-        List<ExpenseDAO.MonthlySummary> monthlySummaries = expenseDAO.getLast6MonthsSummary();
-        renderBarChart(monthlySummaries);
-    }
-
-    private void renderPieChart(List<ExpenseDAO.CategorySummary> summaries, String monthStr) {
-        DefaultPieDataset dataset = new DefaultPieDataset();
-        for (ExpenseDAO.CategorySummary summary : summaries) {
-            dataset.setValue(summary.getCategoryName(), summary.getTotalAmount());
+        // 3. Update Pie Chart Dataset (triggers JFreeChart listener automatically)
+        pieDataset.clear();
+        for (ExpenseDAO.CategorySummary summary : categorySummaries) {
+            pieDataset.setValue(summary.getCategoryName(), summary.getTotalAmount());
         }
 
-        JFreeChart pieChart = ChartFactory.createPieChart(
-                null, // No internal title (using JavaFX label)
-                dataset,
-                true,
-                true,
-                false
-        );
-
-        PiePlot plot = (PiePlot) pieChart.getPlot();
-        pieChart.setBackgroundPaint(new java.awt.Color(39, 39, 58, 0)); // transparent background
-        plot.setBackgroundPaint(new java.awt.Color(36, 36, 50));
-        plot.setOutlineVisible(false);
-
-        // Custom slice colors
-        for (ExpenseDAO.CategorySummary summary : summaries) {
+        // 4. Update section colors
+        for (ExpenseDAO.CategorySummary summary : categorySummaries) {
             try {
-                plot.setSectionPaint(summary.getCategoryName(), java.awt.Color.decode(summary.getCategoryColor()));
+                piePlot.setSectionPaint(summary.getCategoryName(), java.awt.Color.decode(summary.getCategoryColor()));
             } catch (Exception e) {
                 // Ignore parsing errors
             }
         }
-
-        plot.setLabelFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 10));
-        plot.setLabelPaint(java.awt.Color.WHITE);
-        plot.setLabelBackgroundPaint(new java.awt.Color(50, 50, 65));
-        plot.setLabelOutlinePaint(null);
-        plot.setLabelShadowPaint(null);
-
-        if (pieChart.getLegend() != null) {
-            pieChart.getLegend().setBackgroundPaint(new java.awt.Color(39, 39, 58, 0));
-            pieChart.getLegend().setItemPaint(java.awt.Color.LIGHT_GRAY);
-            pieChart.getLegend().setItemFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 10));
-            pieChart.getLegend().setFrame(org.jfree.chart.block.BlockBorder.NONE);
-        }
-
-        setSwingNodeContent(pieChartNode, pieChart);
     }
 
-    private void renderBarChart(List<ExpenseDAO.MonthlySummary> summaries) {
-        DefaultCategoryDataset dataset = new DefaultCategoryDataset();
-        for (ExpenseDAO.MonthlySummary summary : summaries) {
-            dataset.addValue(summary.getTotalAmount(), "Total Spent", summary.getMonth());
+    private void updateHistoricalTrend() {
+        List<ExpenseDAO.MonthlySummary> monthlySummaries = expenseDAO.getLast6MonthsSummary();
+        
+        // Update Bar Chart Dataset (triggers JFreeChart listener automatically)
+        barDataset.clear();
+        for (ExpenseDAO.MonthlySummary summary : monthlySummaries) {
+            barDataset.addValue(summary.getTotalAmount(), "Total Spent", summary.getMonth());
         }
-
-        JFreeChart barChart = ChartFactory.createBarChart(
-                null,
-                null,
-                null,
-                dataset,
-                org.jfree.chart.plot.PlotOrientation.VERTICAL,
-                false,
-                true,
-                false
-        );
-
-        CategoryPlot plot = barChart.getCategoryPlot();
-        barChart.setBackgroundPaint(new java.awt.Color(39, 39, 58, 0)); // transparent background
-        plot.setBackgroundPaint(new java.awt.Color(36, 36, 50));
-        plot.setOutlineVisible(false);
-
-        org.jfree.chart.renderer.category.BarRenderer renderer = (org.jfree.chart.renderer.category.BarRenderer) plot.getRenderer();
-        renderer.setSeriesPaint(0, new java.awt.Color(77, 150, 255));
-        renderer.setBarPainter(new org.jfree.chart.renderer.category.StandardBarPainter());
-
-        plot.setDomainGridlinePaint(new java.awt.Color(80, 80, 100));
-        plot.setRangeGridlinePaint(new java.awt.Color(80, 80, 100));
-
-        CategoryAxis domainAxis = plot.getDomainAxis();
-        domainAxis.setTickLabelPaint(java.awt.Color.LIGHT_GRAY);
-        domainAxis.setTickLabelFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 10));
-
-        ValueAxis rangeAxis = plot.getRangeAxis();
-        rangeAxis.setTickLabelPaint(java.awt.Color.LIGHT_GRAY);
-        rangeAxis.setTickLabelFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 10));
-
-        setSwingNodeContent(barChartNode, barChart);
     }
 
     private void setSwingNodeContent(final SwingNode swingNode, final JFreeChart chart) {
