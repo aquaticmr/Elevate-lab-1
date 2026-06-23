@@ -1,0 +1,8 @@
+target/
+!target/expense-tracker-1.0-SNAPSHOT.jar
+.idea/
+*.iml
+.project
+.settings/
+.classpath
+dependency-reduced-pom.xml
